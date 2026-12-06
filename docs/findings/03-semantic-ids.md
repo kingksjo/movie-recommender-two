@@ -24,7 +24,19 @@
 
 ## 1. Before vs. After: Baseline (66k Fit) vs. Option 2 (MovieLens-Only Fit)
 
-In the initial 66k-fit baseline, `24,340` unrated IMDb/TV titles (including `10,334` unrated TV series) consumed ~17% of L1 centroids even though Phase 4 trains exclusively on MovieLens-32M user histories. Option 2 dedicates all `3 × 256` centroids to the `41,955` seen MovieLens titles and assigns the `100` held-out movies + `24,340` unrated titles afterward using frozen centroids.
+In the initial 66k-fit baseline, `24,340` unrated IMDb/TV titles (including `10,334` unrated TV series) consumed ~17% of L1 centroids even though Phase 4 trains exclusively on MovieLens-32M user histories. Option 2 dedicates all `3 × 256` centroids to the `41,955` seen MovieLens titles and assigns the `100` held-out movies + `24,340` unrated titles afterward using frozen centroids:
+
+```mermaid
+flowchart LR
+    CAT["66,395 Embedded Titles\n(Stage 2 .npy)"] --> SPLIT{"Split BEFORE .fit()"}
+    SPLIT -->|"41,955 Seen MovieLens\n(in_movielens & ~is_heldout)"| FIT["Fit RK-Means 3x256\n(Tier 0 in c3 dedup)"]
+    FIT --> FROZEN["Frozen Centroids\n(rkmeans_ml_*.npz)"]
+    SPLIT -->|"100 Held-Out MovieLens\n(cold-start test)"| INF["Assign via Frozen Centroids\n(Tier 1 in c3 dedup)"]
+    SPLIT -->|"24,340 Unrated IMDb/TV\n(catalog coverage)"| INF2["Assign via Frozen Centroids\n(Tier 2 in c3 dedup)"]
+    FROZEN --> INF & INF2
+    FIT --> OUT["sid_ml_tags0_plot1_*.csv\n(All 66,395 titles, zero leakage)"]
+    INF & INF2 --> OUT
+```
 
 All comparisons below are evaluated on the exact same **42,055 MovieLens titles** (`41,955` seen + `100` held-out):
 
@@ -62,6 +74,22 @@ All comparisons below are evaluated on the exact same **42,055 MovieLens titles*
 
 ### Why Centered $R^2$ Matters (Fixing the `bge-small` Illusion)
 In the old notebook, un-centered residual energy ($\|r\|^2 / \|x\|^2$) made `bge-small` (`0.255`) look far better than `voyage-4-nano` (`0.375`). That was an artifact of anisotropy: `bge-small` vectors are tightly squeezed around a shared mean (`rand_cos = 0.601`), so *any* centroid looks close to the origin. Measuring **true centered $R^2$** relative to $\bar{x}_{\text{train}}$ reverses the ranking cleanly: **`voyage-4-nano` (42.5%) > `qwen3-4b` (39.6%) > `minilm` (39.1%) > `bge-small` (36.3%)**.
+
+```mermaid
+xychart-beta
+    title "Option 2 Centered R^2 at Level 3 on MovieLens Train (% — Higher is Better)"
+    x-axis ["minilm", "bge-small", "voyage-4-nano", "qwen3-4b"]
+    y-axis "Centered R^2 (%)" 30 --> 46
+    bar [39.1, 36.3, 42.5, 39.6]
+```
+
+```mermaid
+xychart-beta
+    title "Option 2 Level-1 Codebook Entropy on MovieLens (Bits, Max = 8.0)"
+    x-axis ["minilm", "bge-small", "voyage-4-nano", "qwen3-4b"]
+    y-axis "Shannon Entropy (bits)" 7.4 --> 8.0
+    bar [7.874, 7.828, 7.920, 7.890]
+```
 
 ---
 

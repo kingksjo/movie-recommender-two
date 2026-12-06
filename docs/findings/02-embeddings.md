@@ -2,7 +2,7 @@
 
 **Variant:** `tags0_plot1` (Plots included, Tags excluded — 66,395 IMDb/TMDB titles)  
 **Run Date:** 2026-11-24 | **Hardware:** Colab GPU | **ID Fingerprint:** `db7a508e21` | **Soup Fingerprint:** `1bd2270bf9`  
-**Source Notebook:** [Movie_Embeddings_tags0_plot1.ipynb](Movie_Embeddings_tags0_plot1.ipynb) | **Run Log:** [embed_log_tags0_plot1.csv](embed_log_tags0_plot1.csv)
+**Source Notebook:** [02_embeddings.ipynb](../../notebooks/02_embeddings.ipynb) | **Run Log:** [embed_log_tags0_plot1.csv](../../artifacts/embeddings/embed_log_tags0_plot1.csv)
 
 ---
 
@@ -62,7 +62,7 @@ xychart-beta
 
 ### B. 100 Held-Out Cold-Start Movies: Semantic Coherence vs. Lexical Traps
 
-Evaluated directly on the 100 unseen movies in [../heldout_ids.csv](../heldout_ids.csv):
+Evaluated directly on the 100 unseen movies in [heldout_ids.csv](../../data/manifests/heldout_ids.csv):
 
 ```mermaid
 xychart-beta

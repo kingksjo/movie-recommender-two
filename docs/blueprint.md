@@ -1,6 +1,6 @@
-# **Movie RecSys Blueprint v2**
+# **Movie RecSys Blueprint v2 (Living Spec)**
 
-Updated for the four-encoder test and the two soup variants (with and without tags and plot). Status reflects the soup notebook (v3) as it stands today.
+Updated through **Stage 3 (Option 2 — MovieLens-only RK-Means)** on the active `tags0_plot1` lane (`66,395` titles, `42,055` matched to MovieLens-32M). See [phase4-grid-plan.md](phase4-grid-plan.md) for the locked Phase 4 spec.
 
 ## **1\. The project in one breath**
 
@@ -13,37 +13,37 @@ Two research families inform the plan:
 
 ## **2\. Where we are**
 
-| \# | Step | Status |
-| ----- | ----- | ----- |
-| 1 | Get the data: MovieLens histories, IMDb metadata, TMDB plots, tags, held-out list | **Done** (notebook 1\) |
-| 2a | Build the feature soup | **Done**, two variants to be frozen (section 5\) |
-| 2b | Embed the soups with four encoders | **Next** (notebook 2\) |
-| 3 | Quantize: RK-Means 3 x 256, collision check, de-dup | Not started (notebook 3\) |
-| 4 | Fork GRID, build training sequences, swap in our data | Not started (notebook 4\) |
-| 5 | Baseline: plain random-ID model on the same data | Not started |
-| 6 | Cold-start test on the 100 held-out movies | Not started |
-| 7 | Context engineering on histories | Not started |
-| 8 | LLM hybrid decision (Qwen/Llama \+ LoRA \+ alignment stage) | Parked until the MVP works |
+| \# | Step | Status | Artifact / Findings |
+| ----- | ----- | ----- | ----- |
+| 1 | Get the data: MovieLens histories, IMDb metadata, TMDB plots, tags, held-out list | **Done** (`notebooks/01_data_and_soup.ipynb`) | [pipeline/00-overview.md](pipeline/00-overview.md) |
+| 2a | Build the feature soup (`tags0_plot1` frozen; partner runs `tags1_plot1`) | **Done** | `data/processed/soup_v2_cast5_tags0_plot1.csv` |
+| 2b | Embed the soups with four encoders (`minilm`, `bge-small`, `voyage-4-nano`, `qwen3-4b`) | **Done** (`notebooks/02_embeddings.ipynb`) | [findings/02-embeddings.md](findings/02-embeddings.md) |
+| 3 | Quantize: Option 2 MovieLens-only RK-Means `3 x 256`, tiered `c3` de-dup, centered $R^2$ | **Done** (`src/sid/`, `notebooks/03_semantic_ids.ipynb`) | [findings/03-semantic-ids.md](findings/03-semantic-ids.md) |
+| 4 | Fork/build GRID small encoder-decoder on 3-token SID sequences | **Next** (`notebooks/04_grid_recommender.ipynb`) | [phase4-grid-plan.md](phase4-grid-plan.md) |
+| 5 | Baseline: plain random-ID model on the same data | **Next** (inside Phase 4) | — |
+| 6 | Cold-start test on the 100 held-out movies | **Next** (inside Phase 4) | — |
+| 7 | Context engineering + multi-generator entity retrieval | **Planned** (Phase 5a) | — |
+| 8 | Realistic 1-GPU **Mini-GenRec** ranker (1.5B–3B QLoRA + prefill-only content head) | **Parked until Phase 4 MVP is scored** (Phase 5b) | [phase4-grid-plan.md](phase4-grid-plan.md) |
 
-### **What notebook 1 produced (real numbers from the run)**
+### **What notebook 1 produced (frozen `tags0_plot1` catalog on disk)**
 
 | Item | Result |
 | ----- | ----- |
-| Catalog | 66,319 titles (movie 49,437; tvSeries 10,383; tvMovie 3,310; tvMiniSeries 2,601; tvSpecial 588). Episodes, shorts, videos and games excluded. Vote floor: more than 1,000 IMDb votes. |
-| MovieLens match | 42,045 titles (63.4%). Movies 78.5% matched, TV series 0.7%. |
-| Behaviour kept | 98.9% of ratings survive (31.6M of 32.0M). About 200,947 users, median 72 ratings each. |
-| Tags | 18,177 titles (27.4%): 13,244 from the Tag Genome, 4,933 from user tags. 9,884 matched movies have no tag data at all. Newer films are barely tagged (2020s: 4.6%). |
-| Plots | 65,329 titles (98.5%) from TMDB, cached in `plots_cache.csv`. |
-| Soup length (full) | Average 88 words, max 168\. |
-| Held-out list | 100 seeded movies (SEED 42, at least 50 ratings each). 82 have Genome tags, 14 user tags, 4 none. All 100 have a plot. Gives 222,128 test cases from 103,756 users, 98.1% with 5+ earlier ratings. |
+| Catalog | **66,395 titles** (episodes, shorts, videos, and games excluded; vote floor: `> 1,000` IMDb votes; ID fingerprint `db7a508e21`). |
+| MovieLens match | **42,055 titles (63.3%)** (`41,955` train + `100` held-out). Remaining `24,340` are unrated IMDb/TV titles (`10,334` unrated TV series). |
+| Behaviour kept | 98.9% of ratings survive (~31.6M of 32.0M). About 200,947 users, median 72 ratings each. |
+| Tags metadata | Unused in `tags0_plot1` (`0 / 66,395` rows leak `\| Tags:` into `feature_soup`). Raw `tags` metadata column is non-empty for `48.2%` of catalog (`27.4%` in early Genome-focused count; newer 2020s films remain sparse). |
+| Plots | ~98.5% coverage from TMDB (`986` titles without plot). |
+| Held-out list | **100 seeded movies** (`SEED = 42`, `>= 50` ratings each, all 100 in MovieLens and all 100 have plots) in `data/manifests/heldout_ids.csv`. |
 
-### **Files that exist**
+### **Key tracked manifests & local files**
 
-* `soup_v2_cast5_tags1_plot1.csv` (full soup)  
-* `soup_v1_cast5.csv` (older soup, no tags or plot; **not** the same as the lean variant below, see section 5\)  
-* `id_map.csv` (tconst, movieId, tmdbId)  
-* `heldout_ids.csv`  
-* `plots_cache.csv`
+* `data/manifests/id_map.csv` (`tconst`, `movieId`, `tmdbId` — 42,055 rows, tracked)
+* `data/manifests/heldout_ids.csv` (100 cold-start movies, tracked)
+* `data/manifests/ids_tags0_plot1.csv` (canonical 66,395-row order, tracked)
+* `data/processed/soup_v2_cast5_tags0_plot1.csv` (local, git-ignored)
+* `artifacts/embeddings/emb_tags0_plot1_*.npy` (local, git-ignored) + `embed_log_tags0_plot1.csv` (tracked)
+* `artifacts/sids/ml_fit/sid_ml_tags0_plot1_*.csv` & `rkmeans_ml_*.npz` (local, git-ignored) + `sid_log_ml_tags0_plot1.csv` (tracked)
 
 ## **3\. Findings, source by source**
 
@@ -74,10 +74,11 @@ Example (full variant):
 Title: Ingeborg Holm (1913) | Type: movie, 1910s, 90 to 120 minutes | Director: Victor Sjöström | Writer: Nils Krok | Cast: Hilda Borgström, Georg Grönroos, Aron Lindgren, William Larsson, Erik Lindholm | Genres: Drama | Tags: poverty, workhouse | Plot: After Ingeborg Holm's husband becomes sick and dies, ...
 ```
 
-| Variant | Settings | File | What it contains |
-| ----- | ----- | ----- | ----- |
-| **A: full** | `USE_TAGS = True`, `USE_PLOT = True` | `soup_v2_cast5_tags1_plot1.csv` | Everything. Tags on 27.4% of titles, plot on 98.5%. About 88 words on average. |
-| **B: lean** | `USE_TAGS = False`, `USE_PLOT = False` | `soup_v2_cast5_tags0_plot0.csv` | Title, type, people, genres only. Roughly 35 words on average. |
+| Variant | Settings | File | What it contains | Status |
+| ----- | ----- | ----- | ----- | ----- |
+| **Active (`tags0_plot1`)** | `USE_TAGS = False`, `USE_PLOT = True` | `soup_v2_cast5_tags0_plot1.csv` | Title, type, people, genres + TMDB plot (no tags — zero rating-tag leakage, honest day-one cold-start). | **Completed Stages 1–3** |
+| **A: full (`tags1_plot1`)** | `USE_TAGS = True`, `USE_PLOT = True` | `soup_v2_cast5_tags1_plot1.csv` | Everything including tags (partner lane for A vs. tagless comparison). | Partner lane |
+| **B: lean (`tags0_plot0`)** | `USE_TAGS = False`, `USE_PLOT = False` | `soup_v2_cast5_tags0_plot0.csv` | Title, type, people, genres only (~35 words avg). | Optional ablation |
 
 How to produce B: set both flags to False in cell 1 of notebook 1, re-run cell 1, then re-run cell 24\. The file name changes automatically, so A is never overwritten.
 
@@ -132,19 +133,17 @@ plus: BASELINE (random item IDs, same data, same model)
 8. Frozen quantizer for the cold-start test: **fit RK-Means on the non-held-out catalog, then assign the 100 held-out movies to their nearest codes.** This mimics a new movie arriving after the codebook is fixed. (Recommended design; fitting on everything is simpler but lets held-out movies shape the codebook.)  
 9. Report across seeds where compute allows. GRID averaged 5 runs, and small differences can be noise.
 
-### **Results table template**
+### **Results table (`tags0_plot1` Option 2 ML-fit populated; Phase 4 metrics next)**
 
-| Encoder | Soup | Dims | Embed time | Unique SIDs (of N) | Largest collision group | Codebook use L1/L2/L3 | Neighbour sanity (20 films) | Recall@10 seen | Recall@10 held-out | NDCG@10 held-out |
-| ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- |
-| MiniLM | A | 384 |  |  |  |  |  |  |  |  |
-| MiniLM | B | 384 |  |  |  |  |  |  |  |  |
-| bge-small | A | 384 |  |  |  |  |  |  |  |  |
-| bge-small | B | 384 |  |  |  |  |  |  |  |  |
-| voyage-4-nano | A |  |  |  |  |  |  |  |  |  |
-| voyage-4-nano | B |  |  |  |  |  |  |  |  |  |
-| Qwen3-4B | A |  |  |  |  |  |  |  |  |  |
-| Qwen3-4B | B |  |  |  |  |  |  |  |  |  |
-| Random-ID baseline | n/a | n/a | n/a | n/a | n/a | n/a | n/a |  | n/a | n/a |
+| Encoder | Soup | Dims | Embed time (T4) | ML Unique 3-Tok (of 42,055) | Max ML Group | Centered $R^2$ (ML / HO) | ML L1 Entropy | Held-Out `(c0,c1)` Hit | Recall@10 seen | Recall@10 held-out | NDCG@10 held-out |
+| ----- | ----- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`minilm`** | `tags0_plot1` | 384 | 1.9 min | 98.06% (41,240) | 7 | 39.1% / 34.6% | 7.87 bits | 69 / 100 | *(Phase 4)* | *(Phase 4)* | *(Phase 4)* |
+| **`bge-small`** | `tags0_plot1` | 384 | 3.8 min | 98.03% (41,227) | 8 | 36.3% / 31.2% | 7.83 bits | 70 / 100 | *(Phase 4)* | *(Phase 4)* | *(Phase 4)* |
+| **`voyage-4-nano`** | `tags0_plot1` | 2048 | 39.3 min | 96.51% (40,586) | 12 | **42.5% / 38.8%** | **7.92 bits** | **77 / 100** | *(Phase 4)* | *(Phase 4)* | *(Phase 4)* |
+| **`qwen3-4b`** | `tags0_plot1` | 2560 | 97.6 min | 96.02% (40,383) | 10 | 39.6% / 38.0% | 7.89 bits | 76 / 100 | *(Phase 4)* | *(Phase 4)* | *(Phase 4)* |
+| **Random-ID baseline** | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | *(Phase 4)* | 0.0% (expected) | 0.0% (expected) |
+
+*(Partner's `tags1_plot1` rows will be appended once run with matching Option 2 MovieLens-only RK-Means.)*
 
 Two extra diagnostics worth recording on variant A: whether the first SID code correlates with "has tags", and how many soups exceeded each model's token limit.
 
@@ -161,25 +160,39 @@ One notebook per major phase, so none gets jam-packed.
 
 **Where training sequences live:** notebook 4, not the soup or embedding notebooks. Soup and embeddings describe items; sequences describe users. The two only meet when each movieId in a user's history is swapped for its SID. Notebook 4 needs `train_ratings`, which exists only in memory in notebook 1\. Re-derive it there: download `ratings.csv`, keep movies in `id_map.csv`, drop the IDs in `heldout_ids.csv`, sort by user and timestamp. That is cheap and fits the re-run-don't-store approach.
 
-## **9\. Pipeline flow**
+## **9\. Pipeline Flow & Two-Stage Architecture**
 
-```
-OFFLINE (per encoder x soup variant)
-  soup CSV -> encoder -> L2-normalize -> RK-Means 3x256 -> item-to-SID table (+ de-dup)
-                                                              |
-  MovieLens ratings -> sequences -> swap movieId for SID ------+--> sliding windows
-                                                                        |
-                                                              train encoder-decoder
-                                                                        |
-                                                       beam search -> ranked candidates
-                                                                        |
-                                       evaluate: Recall@K, NDCG@K on seen AND held-out
+### Offline Build + Phase 4 Retrieval (MVP)
 
-NEW MOVIE (the claim we are testing)
-  new soup -> same frozen encoder -> same frozen quantizer -> SID -> recommendable on day one?
+```mermaid
+flowchart TB
+    S1["Stage 1: Feature Soup\n66,395 IMDb/TMDB titles (42,055 MovieLens)"] --> S2["Stage 2: Dense Embeddings (Colab GPU)\n4 unit-normalized encoders"]
+    S2 --> S3["Stage 3: Option 2 RK-Means 3x256 (Local CPU)\nFit on 41,955 seen ML titles -> Freeze centroids"]
+    S3 --> LUT["Item-to-SID Table\n<c0, c1, c2> + tiered c3"]
+    ML["MovieLens-32M Ratings\n(Drop 100 held-out from train)"] --> SEQ["Time-Ordered SID Sequences\n+ Sliding Windows"]
+    LUT --> SEQ
+    SEQ --> GRID["Stage 4: Small Encoder-Decoder (GRID)\n768-token vocab (3 x 256)"]
+    GRID --> BEAM["Beam Search (width 50+)\nLookup-time tie-break on <c0, c1, c2>"]
+    BEAM --> EVAL["Evaluate: Recall@10 & NDCG@10\nSeen Movies vs. 100 Cold-Start Movies"]
 ```
 
-For the MVP, stop at "ranked candidates" and read Recall@K. Ranking and re-ranking layers come later.
+### Day-1 New Release Cold-Start Lane (Zero Retraining)
+
+```mermaid
+flowchart LR
+    NEW["Brand-New Release\n(0 user ratings)"] --> META["TMDB Metadata -> feature_soup"]
+    META --> ENC["Frozen Stage 2 Encoder\n(e.g. voyage-4-nano)"]
+    ENC --> QUANT["Frozen Stage 3 Centroids\n(rkmeans_ml_*.npz)"]
+    QUANT --> ROW["Insert 1 Row Into Live SID Table\n<c0, c1, c2> -> New Title"]
+    ROW --> REC["Recommendable Immediately\nvia Phase 4 Beam Search"]
+```
+
+### Known Limit ("The Florence Pugh Problem") & Realistic 1-GPU Phase 5 (Mini-GenRec)
+
+* **Single-address SID limit:** One 3-token postal address (`24` bits) is dominated by genre, plot, and tone rather than a single cast member. An actress with a diverse filmography (e.g., *Florence Pugh* across *Midsommar* `c0=238`, *Little Women* `c0=176`, *Black Widow* `c0=74`, *Puss in Boots* `c0=54`, and cold-start *We Live in Time* `c0=163`) spans completely different `c0` clusters. Pure SID-only Phase 4 cannot infer an unseen actor thread across genres.
+* **Realistic 1-GPU Phase 5 ("Mini-GenRec"):** Rather than replicating Netflix's 10B-parameter cluster, Phase 5 pairs **multi-generator retrieval** (Phase 4 GRID ~50 candidates + Actor/Director entity lookup ~20 candidates) with a **1.5B–3B QLoRA prefill-only ranker** reading ~350-token compressed text histories (titles, cast, directors, star ratings) and scoring the ~70 candidates via dot product against their **frozen Stage 2 embeddings**. See [phase4-grid-plan.md](phase4-grid-plan.md) for the full diagram and build plan.
+
+For the MVP, stop at Phase 4 retrieval ("ranked candidates") and measure `Recall@10` / `NDCG@10`. Multi-generator retrieval and the Mini-GenRec ranker layer on top in Phase 5.
 
 ## **10\. What we pick, skip, test, park**
 
