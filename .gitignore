@@ -19,7 +19,7 @@ desktop.ini
 .vscode/
 .idea/
 
-# Large data & model artifacts (exceed GitHub limits or regenerated per run)
+# Large raw/processed datasets and model artifacts
 *.npy
 *.npz
 *.parquet
@@ -27,13 +27,14 @@ desktop.ini
 *.pth
 *.bin
 *.safetensors
-soup_*.csv
-sid/outputs/sid_*.csv
-sid/outputs_*/sid_*.csv
+ml-32m.zip
+ml-32m/
+data/processed/*.csv
+artifacts/sids/sid_tags*.csv
+artifacts/sids/sid_ml_*.csv
+artifacts/sids/*/sid_*.csv
 
-# Keep lightweight experiment logs and split manifests tracked:
-# - heldout_ids.csv
-# - id_map.csv
-# - embedding/ids_*.csv
-# - embedding/embed_log_*.csv
-# - sid/outputs/sid_log_*.csv
+# Tracked lightweight manifests & experiment logs:
+# - data/manifests/*.csv (id_map.csv, heldout_ids.csv, ids_*.csv)
+# - artifacts/embeddings/embed_log_*.csv
+# - artifacts/sids/sid_log_*.csv

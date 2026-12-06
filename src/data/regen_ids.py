@@ -10,7 +10,10 @@ import urllib.request
 import zipfile
 import pandas as pd
 
-SOUP = 'soup_v2_cast5_tags0_plot1.csv'
+SOUP = os.path.join('data', 'processed', 'soup_v2_cast5_tags0_plot1.csv')
+MANIFEST_DIR = os.path.join('data', 'manifests')
+ID_MAP_OUT = os.path.join(MANIFEST_DIR, 'id_map.csv')
+HELDOUT_OUT = os.path.join(MANIFEST_DIR, 'heldout_ids.csv')
 ML_ZIP = 'ml-32m.zip'
 ML_URL = 'https://files.grouplens.org/datasets/movielens/ml-32m.zip'
 LINKS = os.path.join('ml-32m', 'links.csv')
@@ -67,8 +70,9 @@ print('links + ratings ready.')
 soup_ids = pd.read_csv(SOUP, usecols=['tconst', 'imdbId'])
 links = pd.read_csv(LINKS, usecols=['movieId', 'imdbId', 'tmdbId'])
 ml = soup_ids.merge(links, on='imdbId', how='inner')
-ml[['tconst', 'movieId', 'tmdbId']].to_csv('id_map.csv', index=False)
-print(f'id_map.csv: {len(ml):,} matched (tconst unique: {ml["tconst"].is_unique})')
+os.makedirs(MANIFEST_DIR, exist_ok=True)
+ml[['tconst', 'movieId', 'tmdbId']].to_csv(ID_MAP_OUT, index=False)
+print(f'{ID_MAP_OUT}: {len(ml):,} matched (tconst unique: {ml["tconst"].is_unique})')
 
 # ---- 4. heldout_ids.csv: count ratings per movie, seeded sample ----
 counts = {}
@@ -87,6 +91,6 @@ del cnt
 print(f'eligible movies (>= {HELDOUT_MIN_RATINGS} ratings): {len(eligible):,}')
 
 heldout = eligible.sample(n=min(HELDOUT_N, len(eligible)), random_state=SEED).sort_values('movieId')
-heldout.to_csv('heldout_ids.csv', index=False)
-print(f'heldout_ids.csv: {len(heldout)} movies')
+heldout.to_csv(HELDOUT_OUT, index=False)
+print(f'{HELDOUT_OUT}: {len(heldout)} movies')
 print(heldout.head(10).to_string(index=False))
