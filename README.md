@@ -31,7 +31,7 @@ Think of each movie's **Semantic ID (SID)** like a **postal address** built from
 |---|---|---|---|---|
 | **1. Data & Soup** | Done | [01_data_and_soup.ipynb](notebooks/01_data_and_soup.ipynb), [regen_ids.py](src/data/regen_ids.py) | [docs/pipeline/00-overview.md](docs/pipeline/00-overview.md) | Colab / Local |
 | **2. Embeddings** | Done (`tags0_plot1`) | [02_embeddings.ipynb](notebooks/02_embeddings.ipynb) | [docs/findings/02-embeddings.md](docs/findings/02-embeddings.md) | Colab GPU |
-| **3. Semantic IDs** | Baseline audited; Option 2 refit next | [03_semantic_ids.ipynb](notebooks/03_semantic_ids.ipynb), `src/sid/` | [docs/findings/03-semantic-ids.md](docs/findings/03-semantic-ids.md) | **Local CPU (~5 min)** |
+| **3. Semantic IDs** | **Done (Option 2 ML-fit)** | [03_semantic_ids.ipynb](notebooks/03_semantic_ids.ipynb), [`src/sid/`](src/sid/) | [docs/findings/03-semantic-ids.md](docs/findings/03-semantic-ids.md) | **Local CPU (~5.8 min)** |
 | **4. GRID Recommender** | Planned | `notebooks/04_grid_recommender.ipynb` (next) | [docs/blueprint.md](docs/blueprint.md) | Colab / Cloud GPU |
 
 ---

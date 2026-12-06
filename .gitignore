@@ -33,6 +33,7 @@ data/processed/*.csv
 artifacts/sids/sid_tags*.csv
 artifacts/sids/sid_ml_*.csv
 artifacts/sids/*/sid_*.csv
+!artifacts/sids/**/sid_log_*.csv
 
 # Tracked lightweight manifests & experiment logs:
 # - data/manifests/*.csv (id_map.csv, heldout_ids.csv, ids_*.csv)
