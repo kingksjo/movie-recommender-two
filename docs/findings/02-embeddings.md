@@ -2,7 +2,7 @@
 
 **Variant:** `tags0_plot1` (Plots included, Tags excluded — 66,395 IMDb/TMDB titles)  
 **Run Date:** 2026-11-24 | **Hardware:** Colab GPU | **ID Fingerprint:** `db7a508e21` | **Soup Fingerprint:** `1bd2270bf9`  
-**Source Notebook:** [02_embeddings.ipynb](../../notebooks/02_embeddings.ipynb) | **Run Log:** [embed_log_tags0_plot1.csv](../../artifacts/embeddings/embed_log_tags0_plot1.csv)
+**Source Notebook:** [02_embeddings.ipynb](../../notebooks/02_embeddings.ipynb) *(ran in Google Colab GPU)* | **Run Log:** [embed_log_tags0_plot1.csv](../../artifacts/embeddings/embed_log_tags0_plot1.csv) | **Local Verification Script:** [`src/eval/embed_eval.py`](../../src/eval/embed_eval.py) (`python -m src.eval.embed_eval`)
 
 ---
 

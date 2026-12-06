@@ -141,6 +141,8 @@ Every level of the postal address genuinely narrows semantic similarity and genr
    In `soup_v2_cast5_tags0_plot1.csv`, `0 / 66,395` rows contain `| Tags:` in `feature_soup` (zero leakage). The unused metadata column `tags` is non-empty for `48.2%` of the catalog (broader than the `27.4%` MovieLens Tag Genome figure noted in early Stage 1 docs).
 5. **Historical Catch Preserved (`k-means++` Residual Collapse):**
    All runs keep `init="random"` because `k-means++` chases residual outliers at L2/L3 and collapses 99% of movies into 1 cluster. Full `KMeans(max_iter=100)` converged cleanly on 11/12 encoder-levels (and reached `100/100` on `voyage-4-nano` L3).
+6. **Reproducibility & Frozen `.npz` Rule:**
+   Reloading all 4 saved `.npz` files reproduces `c0, c1, c2, c3` at **100.00%**. Re-running `.fit()` with multi-threaded OpenMP `KMeans` can shift ~9% of boundary L3 codes due to parallel float32 reduction order (macro metrics stay equivalent). Treat `rkmeans_ml_tags0_plot1_{encoder}.npz` as the canonical frozen artifact for Phase 4 (or run with `OMP_NUM_THREADS=1` for bit-exact re-fitting).
 
 ---
 

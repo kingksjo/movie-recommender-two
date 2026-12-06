@@ -1,6 +1,8 @@
-numpy
-pandas
-scikit-learn
-matplotlib
-ipykernel
-notebook
+# Local CPU environment (Stages 3+ — tested on Python 3.12 / Windows)
+# Stages 1 & 2 ran in Google Colab GPU (torch, sentence-transformers, transformers).
+numpy==2.5.5
+pandas==3.1.1
+scikit-learn==1.9.1
+matplotlib==3.11.2
+ipykernel==7.4.0
+notebook==7.6.5

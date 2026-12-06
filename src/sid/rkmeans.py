@@ -51,7 +51,16 @@ def _nearest_centroid(residual: np.ndarray, centroids: np.ndarray, chunk_size: i
 
 
 class RKMeansTokenizer:
-    """Coarse-to-fine Residual K-Means quantizer (L levels x K centroids)."""
+    """Coarse-to-fine Residual K-Means quantizer (L levels x K centroids).
+
+    Determinism note:
+      - Inference via `load()` + `encode()` is 100.00% bit-exact across runs.
+      - Multi-threaded OpenMP Lloyd K-Means during `.fit()` reduces float32 sums
+        in thread-completion order, which can shift ~9% of boundary L3 codes on
+        re-fit (macro quality is unchanged). Set `OMP_NUM_THREADS=1` if bit-exact
+        re-fitting is needed, and treat the saved `.npz` file as the canonical
+        frozen artifact for Phase 4.
+    """
 
     def __init__(self, config: RKMeansConfig = RKMeansConfig()):
         self.config = config
