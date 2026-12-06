@@ -1,0 +1,39 @@
+# Python / Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Large data & model artifacts (exceed GitHub limits or regenerated per run)
+*.npy
+*.npz
+*.parquet
+*.pt
+*.pth
+*.bin
+*.safetensors
+soup_*.csv
+sid/outputs/sid_*.csv
+sid/outputs_*/sid_*.csv
+
+# Keep lightweight experiment logs and split manifests tracked:
+# - heldout_ids.csv
+# - id_map.csv
+# - embedding/ids_*.csv
+# - embedding/embed_log_*.csv
+# - sid/outputs/sid_log_*.csv

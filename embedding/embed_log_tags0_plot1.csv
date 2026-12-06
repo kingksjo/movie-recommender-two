@@ -1,0 +1,5 @@
+variant,encoder,hf_id,dims,prompt,max_len,fp16,normalized,rows,embed_minutes,peak_gpu_gb,soups_over_limit,id_fp,soup_fp,date
+tags0_plot1,minilm,sentence-transformers/all-MiniLM-L6-v2,384,,256,False,True,66395,1.9,0.3,4,db7a508e21,1bd2270bf9,2026-11-24
+tags0_plot1,bge-small,BAAI/bge-small-en-v1.5,384,,512,False,True,66395,3.8,0.4,0,db7a508e21,1bd2270bf9,2026-11-24
+tags0_plot1,voyage-4-nano,voyageai/voyage-4-nano,2048,Represent the document for retrieval: ,512,False,True,66395,39.3,1.3,0,db7a508e21,1bd2270bf9,2026-11-24
+tags0_plot1,qwen3-4b,Qwen/Qwen3-Embedding-4B,2560,,512,True,True,66395,97.6,8.4,0,db7a508e21,1bd2270bf9,2026-11-24
