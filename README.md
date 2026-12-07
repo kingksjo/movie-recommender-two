@@ -34,7 +34,7 @@ Because the `100` held-out movies are **never used to fit centroids**, assigning
 | **1. Data & Soup** | **Done** (`tags0_plot1`) | [01_data_and_soup.ipynb](notebooks/01_data_and_soup.ipynb), [regen_ids.py](src/data/regen_ids.py) | [docs/pipeline/00-overview.md](docs/pipeline/00-overview.md) | Colab / Local |
 | **2. Embeddings** | **Done** (`4 encoders`) | [02_embeddings.ipynb](notebooks/02_embeddings.ipynb) | [docs/findings/02-embeddings.md](docs/findings/02-embeddings.md) | Colab GPU |
 | **3. Semantic IDs** | **Done** (`Option 2 ML-fit`) | [03_semantic_ids.ipynb](notebooks/03_semantic_ids.ipynb), [`src/sid/`](src/sid/) | [docs/findings/03-semantic-ids.md](docs/findings/03-semantic-ids.md) | **Local CPU (~5.8 min)** |
-| **4. GRID Recommender** | **Code Ready (Run on Colab)** | [04_grid_recommender.ipynb](notebooks/04_grid_recommender.ipynb), [`src/grid/`](src/grid/), [`src/eval/`](src/eval/) | [docs/phase4-grid-plan.md](docs/phase4-grid-plan.md) | Colab GPU |
+| **4. GRID Recommender** | **Done (`random-id` vs. `voyage-4-nano`)** | [04_grid_recommender.ipynb](notebooks/04_grid_recommender.ipynb), [`src/grid/`](src/grid/), [`src/eval/`](src/eval/) | [docs/findings/04-grid-results.md](docs/findings/04-grid-results.md) | Colab T4 GPU (~98m/run) |
 | **5. Mini-GenRec Ranker** | Planned | Multi-generator retrieval + 1.5B–3B QLoRA ranker | [docs/phase4-grid-plan.md](docs/phase4-grid-plan.md) | 1 Colab L4/T4 GPU |
 
 ---
@@ -48,13 +48,14 @@ Because the `100` held-out movies are **never used to fit centroids**, assigning
 │   ├── blueprint.md           # Living project blueprint (status, results table, decisions)
 │   ├── phase4-grid-plan.md    # Locked Phase 4 GRID spec & 1-GPU Phase 5 Mini-GenRec roadmap
 │   ├── pipeline/              # Stage 1 data & soup design notes (00–10)
-│   ├── findings/              # Stage-by-stage empirical findings (02-embeddings, 03-semantic-ids)
+│   ├── findings/              # Stage-by-stage empirical findings (02-embeddings, 03-semantic-ids, 04-grid-results)
 │   └── archive/               # Superseded v1 blueprint & historical session logs
 ├── src/
 │   ├── data/                  # Dataset & split manifest utilities
 │   ├── sid/                   # Semantic ID tokenization, tiered c3 dedup & metrics
 │   ├── grid/                  # Phase 4 GRID vocab, zero-leakage splits, Transformer & trainer
-│   └── eval/                  # Phase 2 embedding verifier & Phase 4 retrieval/cold-start metrics
+│   ├── eval/                  # Phase 2 embedding verifier & Phase 4 retrieval/cold-start metrics
+│   └── utils/                 # Token-efficient .ipynb & .csv CLI viewer (`python -m src.utils.peek`)
 ├── tests/
 │   └── test_phase4.py         # Local CPU unit tests for Phase 4 vocab, splits & metrics
 ├── notebooks/
@@ -68,7 +69,8 @@ Because the `100` held-out movies are **never used to fit centroids**, assigning
 │   └── processed/             # Local-only processed CSVs (git-ignored)
 └── artifacts/
     ├── embeddings/            # Local-only *.npy vectors + tracked embed_log_*.csv
-    └── sids/                  # Local-only *.npz & sid_*.csv + tracked sid_log_*.csv
+    ├── sids/                  # Local-only *.npz & sid_*.csv + tracked sid_log_*.csv
+    └── grid/                  # Tracked Phase 4 results & cold-start breakdown CSVs (*.pt ignored)
 ```
 
 ---

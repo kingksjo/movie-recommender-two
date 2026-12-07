@@ -1,5 +1,7 @@
 # Phase 4 Design Spec: GRID Retriever & Phase 5 Mini-GenRec Roadmap
 
+**Status:** First head-to-head run (`random-id` vs. `voyage-4-nano`) **completed on Colab T4** — see [findings/04-grid-results.md](findings/04-grid-results.md) for empirical results (`17.09%` vs. `16.68%` Seen Recall@10; `19.95%` vs. `4.00%` Cold-Start `c0` Hit@10; `1.03%` vs. `0.00%` Day-1 Cold-Start `L2-Day1` Recall@10).
+
 **Goal of Phase 4:** Train a small Encoder-Decoder Transformer **from scratch** on MovieLens-32M watch histories expressed purely as 3-token Semantic IDs (`<c0, c1, c2>`), and answer two make-or-break questions:
 1. **Do Semantic IDs beat a Random-ID baseline** on seen movies (`Recall@10`, `NDCG@10`)?
 2. **Can a frozen-centroid SID model recommend our 100 brand-new held-out movies on Day 1** (where a Random-ID model scores `0.0%`)?
@@ -65,8 +67,9 @@ flowchart TB
 - [`src/grid/model.py`](../src/grid/model.py) — Pre-norm `GRIDTransformer` encoder-decoder (`smoke`, `grid_base`, `grid_large`) and exact 3-step batched free-form `generate_beam`.
 - [`src/grid/trainer.py`](../src/grid/trainer.py) — PyTorch AMP training loop, early stopping, checkpointing, and batched Seen + Cold-Start evaluator.
 - [`src/eval/rec_eval.py`](../src/eval/rec_eval.py) — Micro/Macro `Recall@K`, `NDCG@K`, `MRR@K`, street beam diagnostics, and per-movie cold-start breakdown.
-- [`notebooks/04_grid_recommender.ipynb`](../notebooks/04_grid_recommender.ipynb) — End-to-end Colab GPU runner.
-- [`tests/test_phase4.py`](../tests/test_phase4.py) — Local CPU unit tests (`python -m unittest tests/test_phase4.py -v`).
+- [`notebooks/04_grid_recommender.ipynb`](../notebooks/04_grid_recommender.ipynb) — End-to-end Colab GPU runner (Drive-free; populated with `random-id` vs. `voyage-4-nano` outputs).
+- [`tests/test_phase4.py`](../tests/test_phase4.py) — Local CPU unit tests (`python -m unittest tests/test_phase4.py -v`, 9/9 passing).
+- [`src/utils/peek.py`](../src/utils/peek.py) — Token-efficient CLI reader for `.ipynb` and `.csv` files (`python -m src.utils.peek <file>`).
 
 ---
 

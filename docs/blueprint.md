@@ -1,6 +1,6 @@
 # **Movie RecSys Blueprint v2 (Living Spec)**
 
-Updated through **Stage 3 (Option 2 — MovieLens-only RK-Means)** on the active `tags0_plot1` lane (`66,395` titles, `42,055` matched to MovieLens-32M). See [phase4-grid-plan.md](phase4-grid-plan.md) for the locked Phase 4 spec.
+Updated through **Stage 4 (GRID Recommender — `random-id` vs. `voyage-4-nano` complete)** on the active `tags0_plot1` lane (`66,395` titles, `42,055` matched to MovieLens-32M). See [findings/04-grid-results.md](findings/04-grid-results.md) for full Phase 4 results and [phase4-grid-plan.md](phase4-grid-plan.md) for the Phase 5 Mini-GenRec roadmap.
 
 ## **1\. The project in one breath**
 
@@ -19,9 +19,9 @@ Two research families inform the plan:
 | 2a | Build the feature soup (`tags0_plot1` frozen; partner runs `tags1_plot1`) | **Done** | `data/processed/soup_v2_cast5_tags0_plot1.csv` |
 | 2b | Embed the soups with four encoders (`minilm`, `bge-small`, `voyage-4-nano`, `qwen3-4b`) | **Done** (`notebooks/02_embeddings.ipynb`) | [findings/02-embeddings.md](findings/02-embeddings.md) |
 | 3 | Quantize: Option 2 MovieLens-only RK-Means `3 x 256`, tiered `c3` de-dup, centered $R^2$ | **Done** (`src/sid/`, `notebooks/03_semantic_ids.ipynb`) | [findings/03-semantic-ids.md](findings/03-semantic-ids.md) |
-| 4 | Fork/build GRID small encoder-decoder on 3-token SID sequences | **Next** (`notebooks/04_grid_recommender.ipynb`) | [phase4-grid-plan.md](phase4-grid-plan.md) |
-| 5 | Baseline: plain random-ID model on the same data | **Next** (inside Phase 4) | — |
-| 6 | Cold-start test on the 100 held-out movies | **Next** (inside Phase 4) | — |
+| 4 | Build & train GRID small encoder-decoder on 3-token SID sequences | **In Progress (`voyage-4-nano` done; 3 encoders optional)** (`src/grid/`, `notebooks/04_grid_recommender.ipynb`) | [findings/04-grid-results.md](findings/04-grid-results.md) |
+| 5 | Baseline: plain random-ID model on the same data | **Done** (`16.68%` Seen R@10 vs `17.09%` `voyage-4-nano`) | [findings/04-grid-results.md](findings/04-grid-results.md) |
+| 6 | Cold-start test on the 100 held-out movies | **Done (`voyage-4-nano`)** (`19.95%` `c0` hit@10, `3.32%` `(c0,c1)` hit@50, `1.03%` `L2-Day1` R@10) | [findings/04-grid-results.md](findings/04-grid-results.md) |
 | 7 | Context engineering + multi-generator entity retrieval | **Planned** (Phase 5a) | — |
 | 8 | Realistic 1-GPU **Mini-GenRec** ranker (1.5B–3B QLoRA + prefill-only content head) | **Parked until Phase 4 MVP is scored** (Phase 5b) | [phase4-grid-plan.md](phase4-grid-plan.md) |
 
@@ -44,6 +44,7 @@ Two research families inform the plan:
 * `data/processed/soup_v2_cast5_tags0_plot1.csv` (local, git-ignored)
 * `artifacts/embeddings/emb_tags0_plot1_*.npy` (local, git-ignored) + `embed_log_tags0_plot1.csv` (tracked)
 * `artifacts/sids/ml_fit/sid_ml_tags0_plot1_*.csv` & `rkmeans_ml_*.npz` (local, git-ignored) + `sid_log_ml_tags0_plot1.csv` (tracked)
+* `artifacts/grid/grid_results_tags0_plot1_implicit.csv` & `coldstart_breakdown_tags0_plot1_voyage-4-nano.csv` (tracked)
 
 ## **3\. Findings, source by source**
 
@@ -133,17 +134,17 @@ plus: BASELINE (random item IDs, same data, same model)
 8. Frozen quantizer for the cold-start test: **fit RK-Means on the non-held-out catalog, then assign the 100 held-out movies to their nearest codes.** This mimics a new movie arriving after the codebook is fixed. (Recommended design; fitting on everything is simpler but lets held-out movies shape the codebook.)  
 9. Report across seeds where compute allows. GRID averaged 5 runs, and small differences can be noise.
 
-### **Results table (`tags0_plot1` Option 2 ML-fit populated; Phase 4 metrics next)**
+### **Results table (`tags0_plot1` Option 2 ML-fit + Phase 4 GRID `random-id` & `voyage-4-nano` populated)**
 
-| Encoder | Soup | Dims | Embed time (T4) | ML Unique 3-Tok (of 42,055) | Max ML Group | Centered $R^2$ (ML / HO) | ML L1 Entropy | Held-Out `(c0,c1)` Hit | Recall@10 seen | Recall@10 held-out | NDCG@10 held-out |
+| Encoder | Soup | Dims | Embed time (T4) | ML Unique 3-Tok (of 42,055) | Max ML Group | Centered $R^2$ (ML / HO) | ML L1 Entropy | Held-Out `(c0,c1)` Hit | Recall@10 seen | Recall@10 held-out (Exact / L2-Day1) | NDCG@10 held-out (L2-Day1) |
 | ----- | ----- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **`minilm`** | `tags0_plot1` | 384 | 1.9 min | 98.06% (41,240) | 7 | 39.1% / 34.6% | 7.87 bits | 69 / 100 | *(Phase 4)* | *(Phase 4)* | *(Phase 4)* |
-| **`bge-small`** | `tags0_plot1` | 384 | 3.8 min | 98.03% (41,227) | 8 | 36.3% / 31.2% | 7.83 bits | 70 / 100 | *(Phase 4)* | *(Phase 4)* | *(Phase 4)* |
-| **`voyage-4-nano`** | `tags0_plot1` | 2048 | 39.3 min | 96.51% (40,586) | 12 | **42.5% / 38.8%** | **7.92 bits** | **77 / 100** | *(Phase 4)* | *(Phase 4)* | *(Phase 4)* |
-| **`qwen3-4b`** | `tags0_plot1` | 2560 | 97.6 min | 96.02% (40,383) | 10 | 39.6% / 38.0% | 7.89 bits | 76 / 100 | *(Phase 4)* | *(Phase 4)* | *(Phase 4)* |
-| **Random-ID baseline** | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | *(Phase 4)* | 0.0% (expected) | 0.0% (expected) |
+| **`minilm`** | `tags0_plot1` | 384 | 1.9 min | 98.06% (41,240) | 7 | 39.1% / 34.6% | 7.87 bits | 69 / 100 | *(pending)* | *(pending)* | *(pending)* |
+| **`bge-small`** | `tags0_plot1` | 384 | 3.8 min | 98.03% (41,227) | 8 | 36.3% / 31.2% | 7.83 bits | 70 / 100 | *(pending)* | *(pending)* | *(pending)* |
+| **`voyage-4-nano`** | `tags0_plot1` | 2048 | 39.3 min | 96.51% (40,586) | 12 | **42.5% / 38.8%** | **7.92 bits** | **77 / 100** | **`17.09%`** (`NDCG 0.1011`) | **`0.00%` / `1.03%`** (`c0@10: 19.95%`) | **`0.0048`** |
+| **`qwen3-4b`** | `tags0_plot1` | 2560 | 97.6 min | 96.02% (40,383) | 10 | 39.6% / 38.0% | 7.89 bits | 76 / 100 | *(pending)* | *(pending)* | *(pending)* |
+| **Random-ID baseline** | n/a | n/a | n/a | 99.87% (42,002) | — | n/a | n/a | 49 / 100 | `16.68%` (`NDCG 0.0984`) | `0.00%` / `0.00%` (`c0@10: 4.00%`) | `0.0000` |
 
-*(Partner's `tags1_plot1` rows will be appended once run with matching Option 2 MovieLens-only RK-Means.)*
+*(See [findings/04-grid-results.md](findings/04-grid-results.md) for full Phase 4 learning curves, `L2-All` unfiltered street scores, and per-movie cold-start breakdown. Partner's `tags1_plot1` rows will be appended once run with matching Option 2 MovieLens-only RK-Means.)*
 
 Two extra diagnostics worth recording on variant A: whether the first SID code correlates with "has tags", and how many soups exceeded each model's token limit.
 
