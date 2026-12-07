@@ -24,6 +24,8 @@ from src.eval.rec_eval import (
 from src.grid.sequences import (
     SequenceSplit,
     build_user_splits,
+    iter_sliding_windows,
+    iter_vectorized_sid_batches,
     sample_sliding_window_indices,
 )
 from src.grid.vocab import SIDTable, SIDVocab
@@ -184,6 +186,35 @@ class TestSequenceSplitsAndLeakage(unittest.TestCase):
         # User 1 loses movie 10 (2.0) and movie 20 (3.0) -> only 4 seen items left (< min_user_seen=5)
         self.assertEqual(len(split_pos.val_targets), 1)
         self.assertEqual(split_pos.val_targets[0], 40)
+
+    def test_vectorized_sid_batches_match_reference(self) -> None:
+        df = pd.DataFrame(
+            [
+                {"movieId": m, "in_movielens": True, "is_heldout": False, "c0": m % 256, "c1": (m * 3) % 256, "c2": (m * 7) % 256, "c3": 0}
+                for m in [10, 20, 30, 40, 50, 60]
+            ]
+        )
+        tbl = SIDTable(df, name="toy")
+        ratings = pd.DataFrame(
+            [(1, m, 4.0, idx * 100) for idx, m in enumerate([10, 20, 30, 40, 50, 60])],
+            columns=["userId", "movieId", "rating", "timestamp"],
+        )
+        split = build_user_splits(ratings, {10, 20, 30, 40, 50, 60}, set(), max_history_items=3, min_user_seen=5)
+
+        ref_pairs = list(iter_sliding_windows(split, max_windows_per_user=None, seed=42))
+        ref_src = tbl.encode_padded_prefixes(np.stack([p for p, _ in ref_pairs]))
+        ref_tgt = tbl.encode_targets(np.array([t for _, t in ref_pairs], dtype=np.int32))
+
+        n_win, it = iter_vectorized_sid_batches(
+            split, tbl._tok_lut, pad_id=tbl.vocab.pad_id, batch_size=2, max_windows_per_user=None, shuffle=False, seed=42
+        )
+        batches = list(it)
+        vec_src = np.concatenate([s for s, _ in batches], axis=0)
+        vec_tgt = np.concatenate([t for _, t in batches], axis=0)
+
+        self.assertEqual(n_win, len(ref_pairs))
+        self.assertTrue(np.array_equal(vec_src, ref_src))
+        self.assertTrue(np.array_equal(vec_tgt, ref_tgt))
 
 
 class TestRetrievalMetrics(unittest.TestCase):

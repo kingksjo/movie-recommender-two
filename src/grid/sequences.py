@@ -372,3 +372,57 @@ def iter_sliding_windows(
         prefix = split.train_items[base + hist_start : base + int(pos)]
         target = int(split.train_items[base + int(pos)])
         yield _left_pad_window(prefix, split.max_history_items), target
+
+
+def iter_vectorized_sid_batches(
+    split: SequenceSplit,
+    tok_lut: np.ndarray,
+    pad_id: int = 0,
+    batch_size: int = 1024,
+    max_windows_per_user: int | None = 8,
+    shuffle: bool = True,
+    seed: int = 42,
+) -> tuple[int, Iterator[tuple[np.ndarray, np.ndarray]]]:
+    """Build and yield `(src_tokens [B, 3*H], tgt_tokens [B, 3])` in pure vectorized NumPy.
+
+    Eliminates per-item Python DataLoader overhead (~50-100x faster on 2-vCPU Colab VMs).
+    Returns `(n_windows, batch_iterator)`.
+    """
+    u_idx, t_pos = sample_sliding_window_indices(
+        split.train_indptr, max_windows_per_user=max_windows_per_user, seed=seed
+    )
+    n_windows = len(u_idx)
+    if shuffle and n_windows > 0:
+        rng = np.random.default_rng(seed + 17)
+        perm = rng.permutation(n_windows)
+        u_idx = u_idx[perm]
+        t_pos = t_pos[perm]
+
+    # Copy LUT with index 0 mapped cleanly to [pad_id, pad_id, pad_id]
+    lut = tok_lut.copy()
+    lut[0] = pad_id
+
+    H = split.max_history_items
+    offsets = np.arange(-H, 0, dtype=np.int64)[None, :]  # (1, H)
+    train_items = split.train_items
+    train_indptr = split.train_indptr
+
+    def _gen() -> Iterator[tuple[np.ndarray, np.ndarray]]:
+        for start in range(0, n_windows, batch_size):
+            end = min(start + batch_size, n_windows)
+            ub = u_idx[start:end]
+            pb = t_pos[start:end].astype(np.int64, copy=False)
+            bases = train_indptr[ub]
+
+            hist_pos = pb[:, None] + offsets                     # (B, H)
+            valid = hist_pos >= 0                                # (B, H)
+            safe_idx = bases[:, None] + np.where(valid, hist_pos, 0)
+            hist_mids = np.where(valid, train_items[safe_idx], 0)
+            tgt_mids = train_items[bases + pb]
+
+            src_toks = lut[hist_mids].reshape(end - start, 3 * H)
+            tgt_toks = lut[tgt_mids]
+            yield src_toks, tgt_toks
+
+    return n_windows, _gen()
+

@@ -1,4 +1,4 @@
-"""PyTorch Dataset, training loop, and batched beam evaluation for Phase 4 GRID."""
+"""PyTorch vectorized training loop and batched beam evaluation for Phase 4 GRID."""
 
 from __future__ import annotations
 
@@ -10,84 +10,48 @@ from typing import Sequence
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader, Dataset
 
 from src.eval.rec_eval import evaluate_beam_predictions
 from src.grid.model import GRIDConfig, GRIDTransformer
-from src.grid.sequences import SequenceSplit, sample_sliding_window_indices
+from src.grid.sequences import SequenceSplit, iter_vectorized_sid_batches
 from src.grid.vocab import SIDTable
 
 
 @dataclass(frozen=True)
 class TrainConfig:
-    """Training & evaluation settings for one Phase 4 GRID run."""
+    """Training & evaluation settings for one Phase 4 GRID run (tuned for Colab T4 / L4)."""
 
     epochs: int = 12
-    batch_size: int = 512
-    eval_batch_size: int = 256
-    lr: float = 1e-3
+    batch_size: int = 1024
+    eval_batch_size: int = 128
+    lr: float = 1.5e-3
     weight_decay: float = 1e-2
     warmup_ratio: float = 0.05
     grad_clip: float = 1.0
-    max_windows_per_user: int | None = 25
+    max_windows_per_user: int | None = 8
     beam_width: int = 50
     val_max_samples: int = 10_000
     test_max_samples: int | None = 25_000
     eval_every: int = 1
     early_stop_patience: int = 4
-    num_workers: int = 2
+    log_every_steps: int = 250
     seed: int = 42
     use_amp: bool = True
 
 
-class SlidingWindowSIDDataset(Dataset):
-    """Memory-efficient PyTorch Dataset converting MovieLens windows -> offset SID tokens on the fly."""
+def _select_amp(dev: torch.device, use_amp: bool) -> tuple[bool, torch.dtype]:
+    """Select native hardware AMP dtype.
 
-    def __init__(
-        self,
-        split: SequenceSplit,
-        sid_table: SIDTable,
-        max_windows_per_user: int | None = 25,
-        seed: int = 42,
-    ) -> None:
-        self.split = split
-        self.sid_table = sid_table
-        self.max_hist = split.max_history_items
-        self.pad_id = sid_table.vocab.pad_id
-        self.tok_lut = sid_table._tok_lut
-        self.max_windows_per_user = max_windows_per_user
-        self.user_idx = np.zeros(0, dtype=np.int32)
-        self.tgt_pos = np.zeros(0, dtype=np.int32)
-        self.resample(seed)
-
-    def resample(self, seed: int) -> int:
-        """Resample sliding windows for a new epoch (fresh coverage of long-history users)."""
-        self.user_idx, self.tgt_pos = sample_sliding_window_indices(
-            self.split.train_indptr,
-            max_windows_per_user=self.max_windows_per_user,
-            seed=seed,
-        )
-        return len(self.user_idx)
-
-    def __len__(self) -> int:
-        return len(self.user_idx)
-
-    def __getitem__(self, idx: int) -> tuple[np.ndarray, np.ndarray]:
-        u = int(self.user_idx[idx])
-        pos = int(self.tgt_pos[idx])
-        base = int(self.split.train_indptr[u])
-        start = max(0, pos - self.max_hist)
-        hist_mids = self.split.train_items[base + start : base + pos]
-        tgt_mid = int(self.split.train_items[base + pos])
-
-        # Build left-padded offset token sequence of length 3 * max_hist
-        src = np.full(self.max_hist * 3, self.pad_id, dtype=np.int64)
-        n_items = len(hist_mids)
-        if n_items > 0:
-            toks = self.tok_lut[hist_mids].reshape(-1)
-            src[-3 * n_items :] = toks
-        tgt = self.tok_lut[tgt_mid].astype(np.int64)
-        return src, tgt
+    IMPORTANT: On Tesla T4 (Turing, SM 7.5), `torch.cuda.is_bf16_supported()` can return
+    True via slow software emulation. Native BF16 Tensor Cores require Ampere (SM >= 8.0,
+    e.g. L4 / A100); on T4 we must use FP16 + GradScaler to hit full Tensor Core speed.
+    """
+    if not (use_amp and dev.type == "cuda"):
+        return False, torch.float32
+    major, _ = torch.cuda.get_device_capability(dev)
+    if major >= 8 and torch.cuda.is_bf16_supported():
+        return True, torch.bfloat16
+    return True, torch.float16
 
 
 def _subsample_eval(
@@ -110,7 +74,7 @@ def predict_beams_batched(
     prefixes_movie_ids: np.ndarray,
     sid_table: SIDTable,
     beam_width: int = 50,
-    batch_size: int = 256,
+    batch_size: int = 128,
     device: torch.device | str = "cuda",
     use_amp: bool = True,
 ) -> np.ndarray:
@@ -121,8 +85,7 @@ def predict_beams_batched(
     n = len(src_tokens_all)
     out = np.empty((n, beam_width, 3), dtype=np.int32)
 
-    amp_enabled = use_amp and dev.type == "cuda"
-    amp_dtype = torch.bfloat16 if (amp_enabled and torch.cuda.is_bf16_supported()) else torch.float16
+    amp_enabled, amp_dtype = _select_amp(dev, use_amp)
 
     for start in range(0, n, batch_size):
         end = min(start + batch_size, n)
@@ -139,7 +102,7 @@ def evaluate_split(
     targets: np.ndarray,
     sid_table: SIDTable,
     beam_width: int = 50,
-    batch_size: int = 256,
+    batch_size: int = 128,
     device: torch.device | str = "cuda",
     ks: Sequence[int] = (5, 10, 20),
     eval_prefix2: bool = True,
@@ -185,19 +148,22 @@ def train_grid_model(
         torch.cuda.manual_seed_all(train_cfg.seed)
 
     dev = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-    amp_enabled = train_cfg.use_amp and dev.type == "cuda"
-    amp_dtype = torch.bfloat16 if (amp_enabled and torch.cuda.is_bf16_supported()) else torch.float16
+    amp_enabled, amp_dtype = _select_amp(dev, train_cfg.use_amp)
     scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled and amp_dtype == torch.float16)
 
     model = GRIDTransformer(config=model_cfg, vocab=sid_table.vocab).to(dev)
-    dataset = SlidingWindowSIDDataset(
+
+    # Probe epoch-1 window count to initialize cosine LR schedule accurately
+    n_windows_est, _ = iter_vectorized_sid_batches(
         split=split,
-        sid_table=sid_table,
+        tok_lut=sid_table._tok_lut,
+        pad_id=sid_table.vocab.pad_id,
+        batch_size=train_cfg.batch_size,
         max_windows_per_user=train_cfg.max_windows_per_user,
+        shuffle=False,
         seed=train_cfg.seed,
     )
-
-    steps_per_epoch = max(1, math.ceil(len(dataset) / train_cfg.batch_size))
+    steps_per_epoch = max(1, math.ceil(n_windows_est / train_cfg.batch_size))
     total_steps = steps_per_epoch * train_cfg.epochs
     warmup_steps = max(1, int(total_steps * train_cfg.warmup_ratio))
 
@@ -215,10 +181,12 @@ def train_grid_model(
     test_pref, test_tgt = _subsample_eval(split.test_prefixes, split.test_targets, train_cfg.test_max_samples, seed=train_cfg.seed)
 
     if verbose:
-        print("=" * 76)
+        amp_label = str(amp_dtype).replace("torch.", "") if amp_enabled else "fp32"
+        print("=" * 76, flush=True)
         print(
-            f"GRID Run: {sid_table.name} | device={dev} | params={model.count_parameters():,} | "
-            f"windows/epoch={len(dataset):,} | steps/epoch={steps_per_epoch:,}"
+            f"GRID Run: {sid_table.name} | device={dev} ({amp_label}) | params={model.count_parameters():,} | "
+            f"windows/epoch={n_windows_est:,} | steps/epoch={steps_per_epoch:,}",
+            flush=True,
         )
 
     best_val_r10 = -1.0
@@ -226,29 +194,30 @@ def train_grid_model(
     bad_epochs = 0
     history_log: list[dict] = []
     t_start = time.time()
-
     best_state: dict[str, torch.Tensor] | None = None
 
     for epoch in range(1, train_cfg.epochs + 1):
-        if epoch > 1:
-            dataset.resample(train_cfg.seed + epoch * 1009)
-        loader = DataLoader(
-            dataset,
+        n_win, batch_iter = iter_vectorized_sid_batches(
+            split=split,
+            tok_lut=sid_table._tok_lut,
+            pad_id=sid_table.vocab.pad_id,
             batch_size=train_cfg.batch_size,
+            max_windows_per_user=train_cfg.max_windows_per_user,
             shuffle=True,
-            num_workers=train_cfg.num_workers,
-            pin_memory=(dev.type == "cuda"),
-            drop_last=False,
+            seed=train_cfg.seed + (epoch - 1) * 1009,
         )
+        ep_steps = max(1, math.ceil(n_win / train_cfg.batch_size))
 
         model.train()
         ep_loss = 0.0
         n_batches = 0
+        seen_examples = 0
         t_ep = time.time()
+        last_log_t = t_ep
 
-        for src_b, tgt_b in loader:
-            src_b = src_b.to(dev, non_blocking=True)
-            tgt_b = tgt_b.to(dev, non_blocking=True)
+        for src_np, tgt_np in batch_iter:
+            src_b = torch.from_numpy(src_np).to(dev, dtype=torch.long, non_blocking=True)
+            tgt_b = torch.from_numpy(tgt_np).to(dev, dtype=torch.long, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
 
             with torch.amp.autocast(device_type=dev.type, dtype=amp_dtype, enabled=amp_enabled):
@@ -268,6 +237,24 @@ def train_grid_model(
             scheduler.step()
             ep_loss += float(loss.item())
             n_batches += 1
+            seen_examples += len(src_np)
+
+            now = time.time()
+            if verbose and (
+                n_batches % train_cfg.log_every_steps == 0
+                or n_batches == 1
+                or (now - last_log_t) >= 20.0
+            ):
+                elapsed = max(now - t_ep, 1e-6)
+                rate = seen_examples / elapsed
+                eta_min = ((ep_steps - n_batches) * (elapsed / n_batches)) / 60.0
+                pct = 100.0 * n_batches / ep_steps
+                print(
+                    f"  [Ep {epoch:02d}] step {n_batches:4d}/{ep_steps} ({pct:5.1f}%) | "
+                    f"loss={ep_loss / n_batches:.4f} | {rate:,.0f} ex/s | ETA {eta_min:.1f}m",
+                    flush=True,
+                )
+                last_log_t = now
 
         avg_loss = ep_loss / max(n_batches, 1)
         ep_sec = time.time() - t_ep
@@ -275,6 +262,7 @@ def train_grid_model(
         rec = {"epoch": epoch, "train_loss": round(avg_loss, 4), "epoch_sec": round(ep_sec, 1)}
 
         if epoch % train_cfg.eval_every == 0 or epoch == train_cfg.epochs:
+            t_val = time.time()
             val_metrics, _ = evaluate_split(
                 model=model,
                 prefixes=val_pref,
@@ -287,6 +275,7 @@ def train_grid_model(
                 compute_macro=False,
                 use_amp=train_cfg.use_amp,
             )
+            val_sec = time.time() - t_val
             val_r10 = val_metrics["exact"]["recall@10"]
             val_n10 = val_metrics["exact"]["ndcg@10"]
             rec["val_recall@10"] = round(val_r10, 5)
@@ -317,18 +306,22 @@ def train_grid_model(
 
             if verbose:
                 print(
-                    f"  Epoch {epoch:02d}/{train_cfg.epochs:02d} | loss={avg_loss:.4f} | "
+                    f"==> Epoch {epoch:02d}/{train_cfg.epochs:02d} DONE | loss={avg_loss:.4f} | "
                     f"val R@10={val_r10:.4f} NDCG@10={val_n10:.4f} | "
-                    f"valid_beam={rec['val_valid_beam_rate']:.2%} | {ep_sec:.1f}s"
-                    + (" *BEST*" if epoch == best_epoch else "")
+                    f"valid_beam={rec['val_valid_beam_rate']:.2%} | train={ep_sec:.1f}s val={val_sec:.1f}s"
+                    + (" *BEST*" if epoch == best_epoch else ""),
+                    flush=True,
                 )
 
             if bad_epochs >= train_cfg.early_stop_patience:
                 if verbose:
-                    print(f"  Early stopping at epoch {epoch} (best epoch={best_epoch}, R@10={best_val_r10:.4f})")
+                    print(
+                        f"  Early stopping at epoch {epoch} (best epoch={best_epoch}, R@10={best_val_r10:.4f})",
+                        flush=True,
+                    )
                 break
         elif verbose:
-            print(f"  Epoch {epoch:02d}/{train_cfg.epochs:02d} | loss={avg_loss:.4f} | {ep_sec:.1f}s")
+            print(f"==> Epoch {epoch:02d}/{train_cfg.epochs:02d} DONE | loss={avg_loss:.4f} | {ep_sec:.1f}s", flush=True)
 
         history_log.append(rec)
 
@@ -338,7 +331,11 @@ def train_grid_model(
         model.to(dev)
 
     if verbose:
-        print(f"Evaluating best checkpoint (epoch {best_epoch}) on Seen ({len(test_tgt):,}) + Cold-Start ({len(split.cold_targets):,})...")
+        print(
+            f"Evaluating best checkpoint (epoch {best_epoch}) on Seen ({len(test_tgt):,}) + "
+            f"Cold-Start ({len(split.cold_targets):,})...",
+            flush=True,
+        )
 
     seen_metrics, seen_beams = evaluate_split(
         model=model,
@@ -370,25 +367,30 @@ def train_grid_model(
     if verbose:
         print(
             f"  SEEN Exact   | R@10={seen_metrics['exact']['recall@10']:.4f} | "
-            f"NDCG@10={seen_metrics['exact']['ndcg@10']:.4f} | MRR@20={seen_metrics['exact']['mrr@20']:.4f}"
+            f"NDCG@10={seen_metrics['exact']['ndcg@10']:.4f} | MRR@20={seen_metrics['exact']['mrr@20']:.4f}",
+            flush=True,
         )
         print(
             f"  COLD Exact   | R@10={cold_metrics['exact']['recall@10']:.4f} (macro {cold_metrics['exact']['macro_recall@10']:.4f}) | "
-            f"NDCG@10={cold_metrics['exact']['ndcg@10']:.4f}"
+            f"NDCG@10={cold_metrics['exact']['ndcg@10']:.4f}",
+            flush=True,
         )
         print(
             f"  COLD L2-All  | R@10={cold_metrics['prefix2_all']['recall@10']:.4f} (macro {cold_metrics['prefix2_all']['macro_recall@10']:.4f}) | "
-            f"NDCG@10={cold_metrics['prefix2_all']['ndcg@10']:.4f}"
+            f"NDCG@10={cold_metrics['prefix2_all']['ndcg@10']:.4f}",
+            flush=True,
         )
         print(
             f"  COLD L2-Day1 | R@10={cold_metrics['prefix2_coldstart']['recall@10']:.4f} (macro {cold_metrics['prefix2_coldstart']['macro_recall@10']:.4f}) | "
-            f"NDCG@10={cold_metrics['prefix2_coldstart']['ndcg@10']:.4f}"
+            f"NDCG@10={cold_metrics['prefix2_coldstart']['ndcg@10']:.4f}",
+            flush=True,
         )
         print(
             f"  COLD Street  | c0_hit@10={cold_metrics['sid_diagnostics']['c0_hit@10_beam']:.2%} | "
             f"(c0,c1)_hit@10={cold_metrics['sid_diagnostics']['c0c1_hit@10_beam']:.2%} | "
             f"(c0,c1)_hit@{train_cfg.beam_width}={cold_metrics['sid_diagnostics']['c0c1_hit@all_beam']:.2%} | "
-            f"total={total_sec/60:.1f} min"
+            f"total={total_sec/60:.1f} min",
+            flush=True,
         )
 
     return {
