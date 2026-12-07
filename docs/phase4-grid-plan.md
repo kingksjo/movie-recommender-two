@@ -8,7 +8,7 @@
 
 ## 1. How Phase 4 Learns & Recommends (GRID Retrieval)
 
-Unlike a pretrained LLM, the Phase 4 model does **not** read English words. Its entire vocabulary is just **`768` offset SID tokens** (`c0`: `0..255`, `c1`: `256..511`, `c2`: `512..767`, plus `<pad>/<bos>/<eos>`).
+Unlike a pretrained LLM, the Phase 4 model does **not** read English words. Its entire vocabulary is just **`771` offset tokens** (`PAD=0, BOS=1, EOS=2`, `c0`: `3..258`, `c1`: `259..514`, `c2`: `515..770`).
 
 ```mermaid
 flowchart TB
@@ -45,20 +45,28 @@ flowchart TB
 | Rule | Locked Decision | Why |
 |---|---|---|
 | **Token length** | Predict **3 tokens `<c0, c1, c2>`** (not 4 with `c3`) | Avoids the **Cold-Start `c3` Trap**: held-out near-twins get `c3 >= 1` (unseen during training). Resolving colliding buckets at lookup time keeps cold-start twins reachable. |
-| **Offset vocabulary** | `c0` in `[0..255]`, `c1` in `[256..511]`, `c2` in `[512..767]` | Prevents `c0=10`, `c1=10`, and `c2=10` from sharing one embedding vector. |
+| **Offset vocabulary** | `PAD=0, BOS=1, EOS=2`; `c0` in `[3..258]`, `c1` in `[259..514]`, `c2` in `[515..770]` (`771` total) | Prevents `c0=10`, `c1=10`, and `c2=10` from sharing one embedding vector, and reserves `0` cleanly for `PAD`. |
 | **Input SID table** | `artifacts/sids/ml_fit/sid_ml_tags0_plot1_{encoder}.csv` (`in_movielens == True`) | Zero dead MovieLens clusters, highest L1 entropy (`7.83–7.92` bits), and clean `c3` priority. |
 | **Training augmentation** | **Sliding windows** over each user's time-ordered history | Single largest accuracy gain in Snap's GRID handbook (`+33%` relative Recall@10). |
 | **Leakage guard** | Remove all `100` `heldout_ids.csv` movies from training windows | Guarantees the Transformer never sees a held-out movie during training. |
 | **Mandatory baseline** | **Random-ID baseline** (random `<r0, r1, r2>`, identical model & windows) | Proves whether semantic structure beats arbitrary hierarchical IDs. |
 | **Partner parity** | Partner's `tags1_plot1` lane should also run **Option 2 (MovieLens-only fit)** | Keeps `tags0_plot1` vs. `tags1_plot1` apples-to-apples in Phase 4. |
 
-### Two Open Choices to Lock Before Training Run #1
-1. **Rating threshold for positive interactions:**
-   - **Implicit (all ratings):** Closest to GRID's Amazon review setup; preserves all `~222k` held-out test cases.
-   - **Positive-only (`rating >= 3.5` or `4.0`):** Trains the model to predict movies the user *enjoyed* rather than hated. *(Check how many of the 100 held-out movies retain >= 50 positive test cases before locking.)*
-2. **Cold-start lookup strategy (Ablation):**
-   - **Exact 3-token lookup:** Relies on compositional generalization (since `99/100` held-out movies on `voyage-4-nano` occupy a brand-new `<c0, c1, c2>` trio).
-   - **Level-2 `(c0, c1)` prefix expansion fallback:** Because `76–77 / 100` held-out movies share `(c0, c1)` with seen MovieLens titles, expanding top predicted `(c0, c1)` streets to include fresh/cold-start items gives a clean fallback if exact 3-token beam search under-predicts unseen blocks.
+### Locked Choices (Confirmed Before Training Run #1)
+1. **Interactions — Locked: Option A (Implicit, all ratings, `MIN_RATING = None`):**
+   - Matches Snap's GRID setup on Amazon reviews and preserves all `~222k` held-out cold-start test events (positive-only `rating >= 3.5/4.0` stays a one-line ablation flag in `build_user_splits`).
+2. **Cold-start lookup strategy — Locked: Option A (Report BOTH Exact & Level-2 Prefix Expansion):**
+   - **Exact 3-token `<c0, c1, c2>`** is the primary metric.
+   - **Level-2 `(c0, c1)` prefix expansion** (`prefix2_all` unfiltered street expansion — avg `1.75–2.08` movies/street across our 4 encoders! — and `prefix2_coldstart` Day-1 boost) is logged side-by-side along with both **Micro** and **Macro** (over the 100 held-out movies) averages.
+
+### Implemented Phase 4 Code Map
+- [`src/grid/vocab.py`](../src/grid/vocab.py) — Disjoint `771`-token `SIDVocab`, `SIDTable`, `make_random_baseline`, and `resolve_exact` / `resolve_prefix2` lookup resolvers.
+- [`src/grid/sequences.py`](../src/grid/sequences.py) — Zero-leakage chronological `build_user_splits` (`SequenceSplit`), `.npz` split caching, and sliding-window sampling.
+- [`src/grid/model.py`](../src/grid/model.py) — Pre-norm `GRIDTransformer` encoder-decoder (`smoke`, `grid_base`, `grid_large`) and exact 3-step batched free-form `generate_beam`.
+- [`src/grid/trainer.py`](../src/grid/trainer.py) — PyTorch AMP training loop, early stopping, checkpointing, and batched Seen + Cold-Start evaluator.
+- [`src/eval/rec_eval.py`](../src/eval/rec_eval.py) — Micro/Macro `Recall@K`, `NDCG@K`, `MRR@K`, street beam diagnostics, and per-movie cold-start breakdown.
+- [`notebooks/04_grid_recommender.ipynb`](../notebooks/04_grid_recommender.ipynb) — End-to-end Colab GPU runner.
+- [`tests/test_phase4.py`](../tests/test_phase4.py) — Local CPU unit tests (`python -m unittest tests/test_phase4.py -v`).
 
 ---
 

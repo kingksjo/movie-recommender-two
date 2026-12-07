@@ -34,7 +34,7 @@ Because the `100` held-out movies are **never used to fit centroids**, assigning
 | **1. Data & Soup** | **Done** (`tags0_plot1`) | [01_data_and_soup.ipynb](notebooks/01_data_and_soup.ipynb), [regen_ids.py](src/data/regen_ids.py) | [docs/pipeline/00-overview.md](docs/pipeline/00-overview.md) | Colab / Local |
 | **2. Embeddings** | **Done** (`4 encoders`) | [02_embeddings.ipynb](notebooks/02_embeddings.ipynb) | [docs/findings/02-embeddings.md](docs/findings/02-embeddings.md) | Colab GPU |
 | **3. Semantic IDs** | **Done** (`Option 2 ML-fit`) | [03_semantic_ids.ipynb](notebooks/03_semantic_ids.ipynb), [`src/sid/`](src/sid/) | [docs/findings/03-semantic-ids.md](docs/findings/03-semantic-ids.md) | **Local CPU (~5.8 min)** |
-| **4. GRID Recommender** | **Next** | `notebooks/04_grid_recommender.ipynb` (next) | [docs/phase4-grid-plan.md](docs/phase4-grid-plan.md) | Colab GPU |
+| **4. GRID Recommender** | **Code Ready (Run on Colab)** | [04_grid_recommender.ipynb](notebooks/04_grid_recommender.ipynb), [`src/grid/`](src/grid/), [`src/eval/`](src/eval/) | [docs/phase4-grid-plan.md](docs/phase4-grid-plan.md) | Colab GPU |
 | **5. Mini-GenRec Ranker** | Planned | Multi-generator retrieval + 1.5B–3B QLoRA ranker | [docs/phase4-grid-plan.md](docs/phase4-grid-plan.md) | 1 Colab L4/T4 GPU |
 
 ---
@@ -53,11 +53,15 @@ Because the `100` held-out movies are **never used to fit centroids**, assigning
 ├── src/
 │   ├── data/                  # Dataset & split manifest utilities
 │   ├── sid/                   # Semantic ID tokenization, tiered c3 dedup & metrics
-│   └── eval/                  # Recommender & cold-start evaluation metrics (Phase 4)
+│   ├── grid/                  # Phase 4 GRID vocab, zero-leakage splits, Transformer & trainer
+│   └── eval/                  # Phase 2 embedding verifier & Phase 4 retrieval/cold-start metrics
+├── tests/
+│   └── test_phase4.py         # Local CPU unit tests for Phase 4 vocab, splits & metrics
 ├── notebooks/
 │   ├── 01_data_and_soup.ipynb
 │   ├── 02_embeddings.ipynb
 │   ├── 03_semantic_ids.ipynb
+│   ├── 04_grid_recommender.ipynb
 │   └── archive/               # Legacy exploration notebooks
 ├── data/
 │   ├── manifests/             # Tracked split/ID tables (id_map.csv, heldout_ids.csv, ids_*.csv)
